@@ -14,7 +14,7 @@ def paired_summary(pair, value='improvement', seed=180, reps=1000):
                 bootstrap_seed=seed,confidence_level=.95)
 
 
-def aggregate_comparisons(player,cells,methods=None,include_overall_author=False):
+def aggregate_comparisons(player,cells):
     """Extend existing author intervals to groups, nulls and group contrasts.
 
     ALL/GROUPS classification-vs-author intervals already exist in
@@ -25,12 +25,11 @@ def aggregate_comparisons(player,cells,methods=None,include_overall_author=False
         for group in ('ALL','FB','BB','CH','GROUPS'):
             sub=g[g.group.ne('ALL') if group=='GROUPS' else g.group.eq(group)]
             for (method,stage),a in sub.groupby(['method','stage']):
-                if methods is not None and method not in methods:continue
                 base_stages=('raw','calibrated') if stage=='baseline' else (stage,)
                 for baseline in ('author','dev_null'):
                     if baseline=='dev_null' and method=='dev_null':continue
                     for base_stage in base_stages:
-                        if baseline=='author' and group in ('ALL','GROUPS') and not include_overall_author:continue
+                        if baseline=='author' and group in ('ALL','GROUPS'):continue
                         b=sub[sub.method.eq(baseline)&sub.stage.eq('baseline' if baseline=='dev_null' else base_stage)]
                         pair=a[['batter','group','rate_error_pp','local_n','n_swings']].merge(
                             b[['batter','group','rate_error_pp']],on=['batter','group'],suffixes=('_method','_baseline'),validate='one_to_one')
@@ -47,7 +46,6 @@ def aggregate_comparisons(player,cells,methods=None,include_overall_author=False
         for contrast in ('FB-BB','FB-CH','BB-CH','ALL_CONTRASTS'):
             sub=g if contrast=='ALL_CONTRASTS' else g[g.contrast.eq(contrast)]
             for (method,stage),a in sub.groupby(['method','stage']):
-                if methods is not None and method not in methods:continue
                 for baseline in ('author','dev_null'):
                     if baseline=='dev_null' and method=='dev_null':continue
                     for base_stage in (('raw','calibrated') if stage=='baseline' else (stage,)):

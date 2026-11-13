@@ -25,13 +25,7 @@ uv run --no-sync python main.py verify    # Check saved results against frozen b
 
 `verify` checks the preserved metrics, predictions, classifications, eligible populations and protected inputs. It prints a pass/fail result and creates no additional files. To run the regression tests: `uv run --no-sync python -m unittest discover -s tests -v`.
 
-The scratch notebook is protected against changes during a run using its run-start fingerprint; it is not an experiment input. Older notebook edits do not require reverting it to the historical regression snapshot.
-
 ## Reading results
-
-Direct stored-feature baselines use `method = relative_intercept`: X is in inches and Y is in milliseconds (confirmed by the data owner), with no conversion or calibration. They appear in `relative_feature_*` and `paired_relative_features` / `paired_relative_whiffs` evaluations. The older `existing` Y method applied a speed conversion and is retained only as a legacy comparison, not a valid direct test of the stored timing feature. Both use historical pooled references.
-
-`uv run --no-sync python main.py evaluate-relative` refreshes only these evaluations from saved outputs, without rerunning reconstruction or fitting. Existing scores and swing values are preserved; the report and embedded metric schema are updated within the same four files. Normal runs include these evaluations when `relative_features` is true in `experiment.json`. Selected-whiff comparisons use the same finite-relative-input subset for all competing methods.
 
 ```python
 import pandas as pd

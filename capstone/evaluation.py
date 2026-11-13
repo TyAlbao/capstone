@@ -91,19 +91,18 @@ def denominator_audit(p,official):
 def method_variants(ax):
     return [(m,s) for m in METHODS[ax] for s in STAGES] + ([('author_pooled','calibrated')] if ax=='y' else [])
 
-def aggregate_predictions(p, official, den, variants=None):
+def aggregate_predictions(p, official, den):
     outputs, leagues, covers = [], [], []
     for ax in AXES:
-        for m,stage in (method_variants(ax) if variants is None else variants.get(ax, [])):
+        for m,stage in method_variants(ax):
             vals = p[f'{ax}_{m}_{stage}'].to_numpy(float).copy()
-            direct = m == 'relative_intercept'
-            if ax in ('x','z') and not direct:
+            if ax in ('x','z'):
                 wh = p.contact_type.eq('whiff').to_numpy()
                 vals[wh] = p.loc[wh,f'{ax}_whiff_candidate_{stage}']
             vals[~p[f'common_{ax}'].to_numpy()] = np.nan
             for ct in CTS:
                 ct_mask = np.ones(len(p),bool) if ct=='all' else p.contact_type.eq(ct).to_numpy()
-                if ct=='whiff' and ax in ('x','z') and m!='author' and not direct: continue  # same candidate, no duplicate leaderboard entries
+                if ct=='whiff' and ax in ('x','z') and m!='author': continue  # same candidate, no duplicate leaderboard entries
                 for group in ('ALL','FB','BB','CH'):
                     sel = ct_mask if group=='ALL' else ct_mask & p.group.eq(group).to_numpy()
                     d = p.loc[sel]; v = vals[sel]
@@ -115,9 +114,6 @@ def aggregate_predictions(p, official, den, variants=None):
                     merged['axis'] = ax; merged['method'] = m; merged['stage'] = stage
                     merged['route'] = 'linear_whiff_composite' if ct=='all' and ax in ('x','z') else ('linear_whiff_candidate' if ct=='whiff' and ax in ('x','z') else 'contact_or_timing_formula')
                     merged['protocol'] = 'historical_leaky' if m=='existing' else ('author_season_reference' if m=='author' and ax=='x' else 'frozen_2025')
-                    if direct:
-                        merged['route']='stored_relative_direct'
-                        merged['protocol']='historical_leaky'
                     errors = np.column_stack([100*(merged[c+'_pred']-merged[c+'_official']).abs() for c in RATES[ax]])
                     merged['rate_error_pp'] = errors.mean(axis=1)
                     for tail in TAILS[ax]: merged[tail+'_error'] = (merged[tail+'_pred']-merged[tail+'_official']).abs()
@@ -165,10 +161,10 @@ def correlation(a,b):
     if good.sum()<3 or np.std(a[good])<1e-12 or np.std(b[good])<1e-12: return np.nan
     return np.corrcoef(a[good],b[good])[0,1]
 
-def summarize(player, recompute_common=True):
+def summarize(player):
     # Common finite-tail cells across every method/stage; preserve individual coverage too.
     cellkeys=KEYS+['axis']
-    for ax in (AXES if recompute_common else ()):
+    for ax in AXES:
         sel=player.axis.eq(ax)
         for c in TAILS[ax]:
             valid = player.loc[sel,[c+'_pred',c+'_official']].notna().all(axis=1)
