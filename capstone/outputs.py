@@ -37,7 +37,7 @@ def metadata(path):
 
 
 def protocol(axis,method,contact_type='in_play'):
-    if method=='existing':return 'historical_leaky'
+    if method in ('existing','relative_intercept'):return 'historical_leaky'
     if axis=='x' and method=='author' and contact_type!='whiff':return 'author_season_reference'
     return 'frozen_2025'
 
@@ -450,4 +450,6 @@ def write_report(path,tables,config,verification):
     lines+=['','## Verification','',f"Status: {'PASS' if verification['passed'] else 'FAIL'}. Historical metric tables: {len(verification.get('metrics',{}))}. Unique swings: 974,886. Preserved regression fixtures and protected inputs were checked; no source datasets or frozen parameters were rewritten.",'',
         '## Reproduce','', '```powershell','uv run --no-sync python main.py run','uv run --no-sync python main.py verify','```','',
         'Configuration for this run (also embedded in Parquet metadata):','```json',json.dumps(config,indent=2),'```','']
+    from .relative import report_lines
+    lines += report_lines(tables)
     path.write_text('\n'.join(lines),encoding='utf-8')

@@ -1,5 +1,6 @@
 {
   "development_season": 2025,
+  "relative_features": true,
   "experiments": [
     "xyz",
     "whiffs",

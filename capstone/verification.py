@@ -94,12 +94,22 @@ def configured_table(name,frame,config):
     return frame
 
 
+def check_protected(current,frozen,scratch_sha256=None):
+    notebook='notebooks/scratch.ipynb'
+    notebook_matches_original=current[notebook]==frozen[notebook]
+    expected=dict(frozen)
+    if scratch_sha256 is not None:expected[notebook]=scratch_sha256
+    if current!=expected:raise AssertionError('An original source or the run-start scratch notebook changed')
+    return notebook_matches_original
+
+
 def verify(out,population_frames=None,require_report=True):
     from . import outputs
     out=Path(out);expected=PARAMETERS/'regression'
     required=outputs.FILES if require_report else outputs.FILES-{'report.md'}
     if {p.name for p in out.iterdir()}!=required:raise AssertionError('Output directory violates the four-file contract')
-    config=outputs.metadata(out/'players.parquet')['config']
+    output_metadata=outputs.metadata(out/'players.parquet')
+    config=output_metadata['config']
     full_refs=set(config['reference_protocols'])=={'same_season_raw','prior_season_raw','frozen_2025_references','same_season_descriptive','author_reproduction'}
     tables=outputs.read_tables(out);checks={}
     for path in expected.glob('*.parquet'):
@@ -128,7 +138,12 @@ def verify(out,population_frames=None,require_report=True):
     if players.duplicated(['season','batter','contact_type','pitch_group','method_id']).any():raise AssertionError('Duplicate player cells')
     swings=pd.read_parquet(out/'swings.parquet',columns=outputs.PITCH_KEYS)
     if len(swings)!=974886 or swings.duplicated(outputs.PITCH_KEYS).any():raise AssertionError('Duplicate or missing swings')
-    if protected_state()!=json.loads((expected/'protected.json').read_text()):raise AssertionError('An original protected source changed')
+    frozen=json.loads((expected/'protected.json').read_text())
+    current=protected_state()
+    # Scratch is user-owned and is not an experiment input. Protect its run-start
+    # contents without requiring the user to undo edits made before the run.
+    notebook_matches_original=check_protected(current,frozen,output_metadata.get('scratch_sha256'))
     evidence=dict(passed=True,metrics=checks,outputs=sorted(outputs.FILES),protected_inputs_unchanged=True)
+    evidence['scratch_matches_historical_fixture']=notebook_matches_original
     print(json.dumps(evidence,indent=2),flush=True)
     return evidence

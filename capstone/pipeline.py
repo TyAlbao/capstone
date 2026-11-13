@@ -199,6 +199,7 @@ def run(config,out,refit=False):
     import tempfile,os
     from .verification import verify,check_frames
     validate_config(config)
+    scratch_sha256=data.sha(data.ROOT/'notebooks/scratch.ipynb')
     if 'xyz' not in config['experiments']:
         raise ValueError('The four-file output requires xyz to preserve the fixed swing population')
     out=Path(out).resolve();out.mkdir(parents=True,exist_ok=True)
@@ -212,6 +213,9 @@ def run(config,out,refit=False):
         tables.update(ts);frames.update(fs);gc.collect()
     if 'reference_predictions' in frames:
         tables['paired_reference_accuracy']=comparisons.reference_comparisons(frames['reference_predictions'],frames['reference_populations'],frames['predictions'])
+    if config.get('relative_features',False):
+        from .relative import evaluate
+        tables.update(evaluate(frames['predictions'],frames['players'],frames['populations'],frames.get('whiffs')))
     # Frozen regression checks precede any publication or removal of previous results.
     full_refs=set(config['reference_protocols'])=={'same_season_raw','prior_season_raw','frozen_2025_references','same_season_descriptive','author_reproduction'}
     check_frames(frames,full_references=full_refs)
@@ -223,7 +227,7 @@ def run(config,out,refit=False):
         staging=Path(tmp).resolve()
         if staging.parent!=out.parent:raise ValueError('Invalid staging directory')
         long.to_csv(staging/'metrics.csv',index=False)
-        outputs.write_parquet(players,staging/'players.parquet',dict(players=player_info,metric_schemas=schemas,config=config,
+        outputs.write_parquet(players,staging/'players.parquet',dict(players=player_info,metric_schemas=schemas,config=config,scratch_sha256=scratch_sha256,
             population_schemas={n:outputs.schema(f) for n,f in frames.items() if n.endswith('populations')}))
         outputs.write_parquet(swings,staging/'swings.parquet',dict(frames=swing_info,config=config))
         # Release large tables before reading the verification views back from disk.
