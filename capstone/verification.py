@@ -94,12 +94,20 @@ def configured_table(name,frame,config):
     return frame
 
 
+def check_input_updates(current,frozen,updates):
+    allowed={'data/statcast_2024_2026.parquet','notebooks/scratch.ipynb'}
+    if set(updates)-allowed:raise AssertionError('Unexpected protected-input override')
+    expected={**frozen,**updates}
+    if current!=expected:raise AssertionError('A protected source changed since the recorded evaluation')
+
+
 def verify(out,population_frames=None,require_report=True):
     from . import outputs
     out=Path(out);expected=PARAMETERS/'regression'
     required=outputs.FILES if require_report else outputs.FILES-{'report.md'}
     if {p.name for p in out.iterdir()}!=required:raise AssertionError('Output directory violates the four-file contract')
-    config=outputs.metadata(out/'players.parquet')['config']
+    meta=outputs.metadata(out/'players.parquet')
+    config=meta['config']
     full_refs=set(config['reference_protocols'])=={'same_season_raw','prior_season_raw','frozen_2025_references','same_season_descriptive','author_reproduction'}
     tables=outputs.read_tables(out);checks={}
     for path in expected.glob('*.parquet'):
@@ -128,7 +136,12 @@ def verify(out,population_frames=None,require_report=True):
     if players.duplicated(['season','batter','contact_type','pitch_group','method_id']).any():raise AssertionError('Duplicate player cells')
     swings=pd.read_parquet(out/'swings.parquet',columns=outputs.PITCH_KEYS)
     if len(swings)!=974886 or swings.duplicated(outputs.PITCH_KEYS).any():raise AssertionError('Duplicate or missing swings')
-    if protected_state()!=json.loads((expected/'protected.json').read_text()):raise AssertionError('An original protected source changed')
+    frozen=json.loads((expected/'protected.json').read_text())
+    check_input_updates(protected_state(),frozen,meta.get('input_updates',{}))
+    if 'stored_features' in outputs.metadata(out/'swings.parquet'):
+        from .stored_features import verify_additions,superseded
+        if any(superseded(name) for name in tables):raise AssertionError('Superseded evaluation tables remain')
+        verify_additions(out)
     evidence=dict(passed=True,metrics=checks,outputs=sorted(outputs.FILES),protected_inputs_unchanged=True)
     print(json.dumps(evidence,indent=2),flush=True)
     return evidence

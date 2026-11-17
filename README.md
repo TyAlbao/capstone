@@ -27,6 +27,16 @@ uv run --no-sync python main.py verify    # Check saved results against frozen b
 
 ## Reading results
 
+### Corrected stored features
+
+`uv run --no-sync python main.py evaluate-features` replaces the superseded direct-relative experiments using the current `relative_intercept_x` (inches) and `estimated_timing_ms` (milliseconds). It updates all four outputs, including raw/calibrated player rows and the report, while preserving the original validated methods. Filter `metrics.csv` or `players.parquet` by these exact method names; the evaluations are `stored_feature_*`, `paired_stored_features`, and `paired_stored_whiffs`.
+
+Both references use pooled 2024–2026 EV50 mean intercepts. Only calibration is fitted on 2025, separately for in-play, foul and whiff; these are descriptive transfer comparisons, not independent prospective validation. The supplied timing formula uses `y_plate = 17/12` feet for every season. `relative_intercept_y` remains an inch-based intermediate, not the evaluated Y feature.
+
+Raw swing values use the source column names; classifications and calibrated values use method/stage/protocol identifiers. `legacy_relative_intercept_*` retain the inputs to the original `existing` methods solely for verification. The updated source and scratch notebook are fingerprinted at evaluation start; other protected inputs retain their historical fingerprints. Frozen regression fixtures are not rewritten.
+
+This targeted command requires the preserved four-file benchmark. The original `run` command rebuilds the historical benchmark and requires its original source snapshot to reproduce its frozen fingerprints; it should not be used to silently refit original methods on the modified source.
+
 ```python
 import pandas as pd
 

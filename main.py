@@ -5,7 +5,7 @@ sys.dont_write_bytecode=True
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command',choices=['run','verify','collect','match'],nargs='?',default='run')
+    parser.add_argument('command',choices=['run','verify','evaluate-features','collect','match'],nargs='?',default='run')
     parser.add_argument('--config',type=Path,default=Path(__file__).with_name('experiment.json'))
     parser.add_argument('--output',type=Path,default=Path(__file__).with_name('results'))
     parser.add_argument('--refit',action='store_true',help='Refit from 2025 in memory; preserve frozen artifacts and the four-file output contract')
@@ -19,6 +19,9 @@ def main():
         run(json.loads(args.config.read_text()),args.output,args.refit)
         if protected_state()!=before:raise RuntimeError('Protected input changed')
         print(f'Complete: {args.output}; protected inputs unchanged',flush=True)
+    elif args.command=='evaluate-features':
+        from capstone.stored_features import run
+        run(args.output)
     elif args.command=='verify':
         from capstone.verification import verify
         verify(args.output)

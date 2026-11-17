@@ -37,6 +37,7 @@ def metadata(path):
 
 
 def protocol(axis,method,contact_type='in_play'):
+    if method in ('relative_intercept_x','estimated_timing_ms'):return 'pooled_2024_2026'
     if method=='existing':return 'historical_leaky'
     if axis=='x' and method=='author' and contact_type!='whiff':return 'author_season_reference'
     return 'frozen_2025'
@@ -354,13 +355,19 @@ def decode_metrics(long,schemas):
 
 def read_tables(out):
     info=metadata(Path(out)/'players.parquet')
+    schemas=dict(info['metric_schemas'])
+    schemas.update(metadata(Path(out)/'swings.parquet').get('supplemental_metric_schemas',{}))
     long=pd.read_csv(Path(out)/'metrics.csv',float_precision='round_trip',keep_default_na=True,low_memory=False)
-    return decode_metrics(long,info['metric_schemas'])
+    return decode_metrics(long,schemas)
 
 
 def legacy_frame(out,name):
     out=Path(out)
-    if name=='players':return unpack_players(pd.read_parquet(out/'players.parquet'),metadata(out/'players.parquet')['players'])
+    if name=='players':
+        info=metadata(out/'players.parquet')
+        frame=pd.read_parquet(out/'players.parquet')
+        frame=frame[~frame.method.isin(info.get('legacy_exclude_methods',[]))].reset_index(drop=True)
+        return unpack_players(frame,info['players'])
     frame=pd.read_parquet(out/'swings.parquet');info=metadata(out/'swings.parquet')['frames']
     return unpack_swings(frame,info,name)
 
