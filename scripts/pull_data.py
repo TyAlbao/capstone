@@ -8,6 +8,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pyarrow.parquet as pq
+import requests
 
 
 # Configuration: manually choose one tested method per axis and contact type.
@@ -147,6 +148,37 @@ def merge_reconstructions(data, swings, features):
     return merged
 
 
+def merge_video_links(data):
+    """Attach MLB play IDs and Savant video links for swings and takes."""
+    validate_keys(data, "Pitches")
+    rows = []
+    games = data["game_pk"].unique()
+    for i, game_pk in enumerate(games, start=1):
+        print(f"Fetching video links: game {i}/{len(games)}", end="\r", flush=True)
+        try:
+            response = requests.get(
+                f"https://statsapi.mlb.com/api/v1/game/{int(game_pk)}/playByPlay",
+                timeout=30,
+            )
+            response.raise_for_status()
+            rows.extend([
+                (int(game_pk), play["about"]["atBatIndex"] + 1, event["pitchNumber"], event["playId"])
+                for play in response.json()["allPlays"]
+                for event in play["playEvents"]
+                if event.get("isPitch") and event.get("playId")
+            ])
+        except (requests.RequestException, ValueError, KeyError, TypeError) as exc:
+            print(f"\nWarning: video lookup failed for game {game_pk}: {exc}", flush=True)
+    print()
+    lookup = pd.DataFrame(rows, columns=PITCH_KEYS + ["play_id"])
+    lookup = lookup.astype({key: data[key].dtype for key in PITCH_KEYS})
+    lookup["play_id"] = lookup["play_id"].astype("string")
+    validate_keys(lookup, "Video lookup")
+    merged = data.merge(lookup, on=PITCH_KEYS, how="left", validate="one_to_one", sort=False)
+    merged["video_url"] = "https://baseballsavant.mlb.com/sporty-videos?playId=" + merged["play_id"]
+    return merged
+
+
 def main():
     # Validate the existing experiment output before starting the large download.
     swings = load_predictions(SWINGS_PATH, FEATURES)
@@ -159,11 +191,15 @@ def main():
     players = playerid_reverse_lookup(player_ids, key_type="mlbam")
     data = transform_pitches(raw, players)
     enriched = merge_reconstructions(data, swings, FEATURES)
+    enriched = merge_video_links(enriched)
     OUTPUT_PATH.parent.mkdir(parents=True, exist_ok=True)
     enriched.to_parquet(OUTPUT_PATH, index=False)
     print(f"Saved {len(enriched):,} regular-season pitches ({enriched['is_swing'].sum():,} swings) to {OUTPUT_PATH}")
     for axis in FEATURES:
         print(f"  {axis.upper()}: {enriched[f'{axis}_reconstructed_value'].notna().sum():,} available values")
+    matched = enriched["play_id"].notna().sum()
+    percent = 100 * matched / len(enriched) if len(enriched) else 0
+    print(f"  Play IDs: {matched:,} matched pitches ({percent:.2f}%)")
 
 
 if __name__ == "__main__":

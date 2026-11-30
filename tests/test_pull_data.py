@@ -87,18 +87,55 @@ class PullDataTests(unittest.TestCase):
             output = root / "enriched.parquet"
             self.swings.to_parquet(source, index=False)
             before = source.read_bytes()
-            with patch.dict(sys.modules, {"pybaseball": api}), patch.object(p, "SWINGS_PATH", source), patch.object(p, "OUTPUT_PATH", output), patch("builtins.print"):
+            response = Mock()
+            response.json.return_value = {"allPlays": []}
+            with patch.dict(sys.modules, {"pybaseball": api}), patch.object(p, "SWINGS_PATH", source), patch.object(p, "OUTPUT_PATH", output), patch("builtins.print"), patch.object(p.requests, "get", return_value=response):
                 p.main()
                 first = pd.read_parquet(output)
                 p.main()
             api.statcast.assert_called_with('2024-01-01', '2026-12-31')
             api.playerid_reverse_lookup.assert_called_with([10, 20], key_type="mlbam")
             pd.testing.assert_frame_equal(first, pd.read_parquet(output))
+            self.assertTrue(first[["play_id", "video_url"]].isna().all().all())
             self.assertEqual(source.read_bytes(), before)
             self.assertEqual({f.name for f in root.iterdir()}, {"swings.parquet", "enriched.parquet"})
             self.swings.drop(columns=[p.FEATURES['x']['foul']]).to_parquet(source, index=False)
             with self.assertRaisesRegex(ValueError, "Selected columns missing"):
                 p.load_predictions(source, p.FEATURES)
+
+    def test_video_lookup_includes_takes_and_preserves_unmatched_pitches(self):
+        data = self.raw.iloc[:9].copy()
+        data.loc[8, "game_pk"] = 2
+        response = Mock()
+        response.json.return_value = {"allPlays": [{"about": {"atBatIndex": 0}, "playEvents": [
+            {"isPitch": True, "pitchNumber": 1, "playId": "swing-id"},
+            {"isPitch": True, "pitchNumber": 7, "playId": "take-id"},
+            {"isPitch": False, "pitchNumber": 2, "playId": "not-a-pitch"},
+            {"isPitch": True, "pitchNumber": 3},
+        ]}]}
+        with patch.object(p.requests, "get", side_effect=[response, p.requests.Timeout("timed out")]) as get, patch("builtins.print") as output:
+            merged = p.merge_video_links(data)
+        self.assertEqual(get.call_count, 2)
+        get.assert_any_call("https://statsapi.mlb.com/api/v1/game/1/playByPlay", timeout=30)
+        get.assert_any_call("https://statsapi.mlb.com/api/v1/game/2/playByPlay", timeout=30)
+        self.assertTrue(any("Warning:" in str(call) for call in output.call_args_list))
+        pd.testing.assert_frame_equal(merged[data.columns], data)
+        self.assertEqual(list(merged.columns), list(data.columns) + ["play_id", "video_url"])
+        self.assertEqual(merged.play_id.notna().sum(), 2)
+        self.assertEqual(merged.loc[6, "video_url"], "https://baseballsavant.mlb.com/sporty-videos?playId=take-id")
+        self.assertTrue(merged.loc[[1, 2, 8], ["play_id", "video_url"]].isna().all().all())
+
+    def test_video_lookup_handles_all_requests_failing_and_rejects_duplicate_keys(self):
+        data = self.raw.iloc[:9].copy()
+        with patch.object(p.requests, "get", side_effect=p.requests.HTTPError("503")), patch("builtins.print"):
+            merged = p.merge_video_links(data)
+        pd.testing.assert_frame_equal(merged[data.columns], data)
+        self.assertTrue(merged[["play_id", "video_url"]].isna().all().all())
+        response = Mock()
+        event = {"isPitch": True, "pitchNumber": 1, "playId": "ambiguous"}
+        response.json.return_value = {"allPlays": [{"about": {"atBatIndex": 0}, "playEvents": [event, event]}]}
+        with patch.object(p.requests, "get", return_value=response), patch("builtins.print"), self.assertRaisesRegex(ValueError, "duplicate"):
+            p.merge_video_links(data)
 
 
 if __name__ == "__main__":
