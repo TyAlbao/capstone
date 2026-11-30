@@ -89,6 +89,14 @@ Parquet metadata stores small schema mappings and configuration, not duplicate d
 
 ## Data maintenance and archive
 
+### Collect an enriched pitch dataset
+
+Run `uv run python scripts/pull_data.py` to download `statcast('2024-01-01', '2026-12-31')`, retain all regular-season pitches, and add player names, swing/contact types, pitch groups, pooled batter EV50 features, and timing. Edit `FEATURES` in the script to manually choose previously tested methods for each axis/contact type. It copies their values and classifications from the existing `results/swings.parquet` using the unique game/at-bat/pitch key; it does not fit models or evaluate methods.
+
+The script requires internet access, `pybaseball`, `pandas`, `numpy`, `pyarrow`, and `results/swings.parquet`. It writes only `data/statcast_2024_2026_reconstructed.parquet`, replacing that output on subsequent runs while preserving the current source and results. All downloaded columns are retained alongside the transformed features and six `{x,y,z}_reconstructed_{value,classification}` columns. X/Z are inches; Y is milliseconds. Takes and unmatched pitches remain present with missing reconstructions. Fresh downloads may revise data and pooled features; merged predictions remain those from the saved experiment. `descriptive_ev50` selects contacts at or above each batter's pooled 2024–2026 median exit velocity, including ties.
+
+`PITCH_GROUPS` preserves the supplied collection mapping, including `SC` in `CH`; the current source instead groups its 160 `SC` pitches as `BB`. Existing experiment outputs are not regrouped.
+
 ```powershell
 python main.py collect --seasons 2024 2025 2026 --workers 12
 python main.py match --seasons 2024 2025 2026
