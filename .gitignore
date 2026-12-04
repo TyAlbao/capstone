@@ -18,3 +18,5 @@ data/
 
 # Reproducible outputs (calibration artifacts and regression fixtures are retained)
 results/
+
+ideas.txt
