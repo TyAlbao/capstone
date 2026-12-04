@@ -11,19 +11,52 @@ One configurable experiment pipeline. Every successful run replaces exactly four
 
 ## Reproduce the results
 
-**Data availability:** Large input datasets in `data/` are untracked to keep the Git repository small. Results cannot yet be fully reproduced from a clone alone; the exact datasets must be provided separately.
+### 1. Set up the software
 
-From the repository root, with the existing datasets and frozen parameters in place:
+Install **Git and Python 3.13**. Clone this repository, enter its root directory, then run:
 
 ```powershell
-uv sync --locked                         # Set up the environment
-uv run --no-sync python main.py run       # Reproduce the configured experiment
-uv run --no-sync python main.py verify    # Check saved results against frozen benchmarks
+git submodule update --init --recursive
+python -m pip install uv
+uv sync --locked
 ```
 
-`run` reads `experiment.json` and evaluates the methods offline on the same swing population, so classification accuracy and batter/pitch-group tendencies can be compared reproducibly. It verifies results before replacing the four files listed above; repeated runs overwrite them without accumulating outputs. Start with `results/report.md`, then use the CSV and Parquet files for detailed comparisons.
+`uv.lock` pins the environment, including pandas, NumPy, PyArrow, pybaseball, requests, scikit-learn, Matplotlib, Seaborn, and Jupyter support. The submodule supplies the original author's reconstruction code.
 
-`verify` checks the preserved metrics, predictions, classifications, eligible populations and protected inputs. It prints a pass/fail result and creates no additional files. To run the regression tests: `uv run --no-sync python -m unittest discover -s tests -v`.
+### 2. Obtain the data
+
+**Large datasets and results are untracked to save repository storage. There is currently no public download bundle, so a clone alone cannot fully reproduce the results.** Request the matching data/results snapshot from the project maintainer and preserve these locations:
+
+| Location | Required contents |
+|---|---|
+| `data/statcast_2024_2026.parquet` | Statcast pitches and stored features |
+| `data/savant_timing_leaderboard_2024_2026_*.csv` | Eight official leaderboard exports: no-split/pitch-group × all/HIP/foul/whiff |
+| `data/savant_calibration/`, `data/savant_whiff_tails/` | Calibration inputs, reference/schedule data, and collected/matched whiff labels |
+| `results/` | All four saved benchmark files for verification and `evaluate-features`; `swings.parquet` for `pull_data.py` |
+
+Keep the repository's `parameters/` and submodule intact. The verification snapshot also includes `notebooks/scratch.ipynb`; obtain the matching copy without editing or running it. Historical `run` requires the original input snapshot; `evaluate-features` requires the updated source and preserved benchmark. Fresh API downloads are not guaranteed to match frozen regression fingerprints.
+
+### 3. Run the code
+
+Run commands from the repository root, choosing the task for the supplied snapshot:
+
+```powershell
+# Rebuild historical experiments using the ORIGINAL input snapshot:
+uv run --no-sync python main.py run
+
+# Evaluate the updated stored X/timing features using the preserved benchmark:
+uv run --no-sync python main.py evaluate-features
+
+# Verify saved results against their regression benchmarks:
+uv run --no-sync python main.py verify
+
+# Assemble the final pitch dataset using existing results/swings.parquet (internet required):
+uv run --no-sync python scripts/pull_data.py
+```
+
+`run` reads `experiment.json`; `run` and `evaluate-features` replace the four `results/` files after verification. Start with `results/report.md`. `pull_data.py` downloads Statcast, adds transformed features, merges selected saved predictions, and retrieves video links; it writes `data/statcast_2024_2026_reconstructed.parquet` without rerunning the experiments. These are separate workflows, not a from-scratch sequence using one interchangeable data snapshot.
+
+Tests: `uv run --no-sync python -m unittest discover -s tests -v`. Data-dependent regression tests require the supplied inputs; verification prints its result without creating an extra report.
 
 ## Reading results
 
@@ -93,7 +126,7 @@ Parquet metadata stores small schema mappings and configuration, not duplicate d
 
 Run `uv run python scripts/pull_data.py` to download `statcast('2024-01-01', '2026-12-31')`, retain all regular-season pitches, and add player names, swing/contact types, pitch groups, pooled batter EV50 features, and timing. Edit `FEATURES` in the script to manually choose previously tested methods for each axis/contact type. It copies their values and classifications from the existing `results/swings.parquet` using the unique game/at-bat/pitch key; it does not fit models or evaluate methods.
 
-The script requires internet access, `pybaseball`, `pandas`, `numpy`, `pyarrow`, and `results/swings.parquet`. It writes only `data/statcast_2024_2026_reconstructed.parquet`, replacing that output on subsequent runs while preserving the current source and results. All downloaded columns are retained alongside the transformed features and six `{x,y,z}_reconstructed_{value,classification}` columns. X/Z are inches; Y is milliseconds. Takes and unmatched pitches remain present with missing reconstructions. Fresh downloads may revise data and pooled features; merged predictions remain those from the saved experiment. `descriptive_ev50` selects contacts at or above each batter's pooled 2024–2026 median exit velocity, including ties.
+The script requires internet access, `pybaseball`, `pandas`, `numpy`, `pyarrow`, `requests`, and `results/swings.parquet`. It writes only `data/statcast_2024_2026_reconstructed.parquet`, replacing that output on subsequent runs while preserving the current source and results. All downloaded columns are retained alongside the transformed features, six `{x,y,z}_reconstructed_{value,classification}` columns, and `play_id`/`video_url` from MLB's play-by-play API. X/Z are inches; Y is milliseconds. Takes and unmatched pitches remain present with missing reconstructions; video lookup includes both swings and takes, with unavailable IDs/links left null. Fresh downloads may revise data and pooled features; merged predictions remain those from the saved experiment. `descriptive_ev50` selects contacts at or above each batter's pooled 2024–2026 median exit velocity, including ties.
 
 `PITCH_GROUPS` preserves the supplied collection mapping, including `SC` in `CH`; the current source instead groups its 160 `SC` pitches as `BB`. Existing experiment outputs are not regrouped.
 
